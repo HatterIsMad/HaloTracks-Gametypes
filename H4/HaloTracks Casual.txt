@@ -10,7 +10,7 @@ include "strings/common_strings.txt"
 		engine_category_slayer				"Slayer"
 		title								"Race"
 		description							"Gentlemen, start your engines."
-		objective							"HaloTracks Casual Race Gametype v0.1"
+		objective							"HaloTracks Casual Race Gametype v0.2"
 		objective2							"Race length %n laps"
 		objective3							"Race length %n minutes"
 		objective4							"Race length %n minutes + %n laps"
@@ -55,11 +55,14 @@ include "strings/common_strings.txt"
 		widgetText3							"Lap Time: %n.000"
 		endingOnMessage						"Ending on %n"
 		finishMessage						"Finished P%n"
+		holeshotMessage						"%p got the holeshot"
+		holeshotMessage2					"Holeshot P%n"
 		overallBestLapMessage				"Overall Best lap time! %n.%n"
 		overallBestLapPlayerMessage			"Lap %n %p got the fastest lap"
 		personalBestLapMessage				"Personal Best lap time! %n.%n"
 		lapCompleteMessage					"Lap Complete: %n.%n"
 		averageLapMessage               	"Average Lap: %n.%n"
+		positionMessage                 	"You are position %n"
 		sector1Message						"Sector 1: %n.%n"
 		overallBestSector1Message			"Overall Best Sector 1 time! %n.%n"
 		personalBestSector1Message			"Personal Best Sector 1 time! %n.%n"
@@ -110,6 +113,10 @@ include "strings/common_strings.txt"
 
 	map_object race_delete
 		label "race_delete"
+	end
+
+	map_object race_holeshot
+		label "race_holeshot"
 	end
 
 	map_object race_hide
@@ -211,7 +218,7 @@ include "strings/common_strings.txt"
 
 		option	defaultVehicle	optionNameVehicle	optionDescriptionVehicle	0
 			0	optionVehicleMongoose	    ""
-			1	optionVehicleWarthog	    ""
+			;1	optionVehicleWarthog	    ""
 		end
 
 		option	startGate		optionNameStartGate	optionDescriptionStartGate	1
@@ -281,12 +288,14 @@ include "strings/common_strings.txt"
 		local		object	firstCheckpoint					none
 		networked	object	finalCheckpoint					none
 		local		object	target							none
+		local		player	holeshotPlayer					none
 		local		player	bestLapPlayer					none
 		local		player	client							none
 	end
 
 
 	variables player
+		local		number	holeshotPosition    		0
 		local		number	lapFrames					0
 		local		number	vehicleSpeedKPH    			0
 		local		number	currentLapSeconds			0
@@ -296,7 +305,7 @@ include "strings/common_strings.txt"
 		local		number	sectorTimeFrames			0
 		local		number	position					1
 		networked	object	vehicle						none
-		networked	object	draftObject 				none
+		local		object	local_target				none
 		local		object	timing						none
 		local		object	storage						none
 		networked	timer	delay						2
@@ -305,20 +314,17 @@ include "strings/common_strings.txt"
 
 
 	variables object
-		networked	number	number1						0    ; Timing.bestLapFrames | Checkpoint.order | Storage.firstLapTimeFrames | DraftObject.distance1
-		local		number	number2              		0    ; Timing.optimalLapFrames | Checkpoint.debounce1 | Storage.firstLapTimeFramesOverflow | DraftObject.growing1
-		local		number	number3     				0    ; Checkpoint.debounce2 | Storage.endTimeFrames | DraftObject.distance2
-		local		number	number4 					0    ; Storage.endTimeFramesOverflow | DraftObject.growing2
-		local		number	number5						0    ; Timing.sector | Storage.respawnTimer | DraftObject.distance3
-		local		number	number6         			0    ; Timing.averageLapFrames | DraftObject.growing3
-		local		number	number7             		0    ; Timing.bestSector1TimeFrames | Checkpoint.bestSectorTimeFrames | DraftObject.distance4
-		local		number	number8             		0    ; Timing.bestSector2TimeFrames | DraftObject.growing4
+		networked	number	number1						0    ; Timing.bestLapFrames | Checkpoint.order | Storage.firstLapTimeFrames
+		local		number	number2              		0    ; Timing.optimalLapFrames | Checkpoint.debounce1 | Storage.firstLapTimeFramesOverflow
+		local		number	number3     				0    ; Checkpoint.debounce2 | Storage.endTimeFrames
+		local		number	number4 					0    ; Storage.endTimeFramesOverflow
+		local		number	number5						0    ; Timing.sector | Storage.respawnTimer
+		local		number	number6         			0    ; Timing.averageLapFrames
+		local		number	number7             		0    ; Timing.bestSector1TimeFrames | Checkpoint.bestSectorTimeFrames | Storage.penalty
+		local		number	number8             		0    ; Timing.bestSector2TimeFrames
 		local		number	number9             		0    ; Timing.bestSector3TimeFrames
 		local		number	number10        			1    ; Timing.sectorInvalidated | Storage.lapInvalidated
-		local   	player  player1                     none ; Vehicle.player1 | DraftObject.player1
-		local   	player  player2                     none ; DraftObject.player2
-		local   	player  player3                     none ; DraftObject.player3
-		local   	player  player4                     none ; DraftObject.player4
+		local   	player  player1                     none ; Vehicle.player1
 		local   	object  object1                     none ; Timing.respawnObject
 	end
 
@@ -360,7 +366,7 @@ include "strings/common_strings.txt"
 	trigger initialization
 
 
-		;	# Initialize Checkpoints
+		;	# Initialize Checkpoints #
 			action for_each race_checkpoint
 				action set current_object.number1 set_to current_object.user_data
 				action set current_object.number5 set_to 0
@@ -397,7 +403,7 @@ include "strings/common_strings.txt"
 				;	# Set finalCheckpoint #
 
 			end
-		;	# Initialize Checkpoints
+		;	# Initialize Checkpoints #
 
 
 		;	# Reorder Checkpoints #
@@ -734,14 +740,8 @@ include "strings/common_strings.txt"
 			    action object_set_invincibility current_player.vehicle false
 		        action delete_object current_player.vehicle
 		end
+		action object_adjust_health current_player = 100
 		action object_adjust_health current_player.vehicle = 100
-
-		;condition if current_player.onVehicle == 0
-		;	temporary object weapon none
-        ;    action player_get_weapon current_player primary weapon
-        ;    condition if weapon != none
-        ;        condition if frames > 650
-	    ;            action biped_drop_weapon current_player primary
 	end
 
 
@@ -844,7 +844,7 @@ include "strings/common_strings.txt"
 
 	;	# End the round if anyone has met the numberOfLaps
 	trigger player
-		condition if round_count == 1
+		condition if round_count > 1
 			condition if numberOfLaps > 0
 				condition if current_player.score >= numberOfLaps
 					action end_round
@@ -864,15 +864,23 @@ include "strings/common_strings.txt"
 		; # Set Stat 1 | End Time Frame #
 
 
-		; # Set Stat 2 | StartTimeFrameOverflow + EndTimeFrameOverflow #
+		; # Set Stat 2 | HoleshotPosition + Joker Count + StartTimeFrameOverflow + EndTimeFrameOverflow #
 		action set current_player.stat2 set_to 0
+
+		action set n set_to 0
+		action set n multiply 100
+		action set current_player.stat2 add n
+
+		action set n set_to current_player.holeshotPosition
+		action set n multiply 1000
+		action set current_player.stat2 add n
 
 		action set n set_to storage.number2
 		action set n multiply 10
 		action set current_player.stat2 add n
 
 		action set current_player.stat2 add storage.number4
-		; # Set Stat 2 | StartTimeFrameOverflow + EndTimeFrameOverflow #
+		; # Set Stat 2 | HoleshotPosition + Joker Count + StartTimeFrameOverflow + EndTimeFrameOverflow #
 
 
 		; # Set Stat 3 | First Lap Start Time #
@@ -975,6 +983,10 @@ include "strings/common_strings.txt"
 			            condition object_in_area current_player current_object
                             temporary object oldBody current_player
                             condition not object_is_type oldBody "monitor"
+                                begin
+                                    condition object_is_type current_player.vehicle "mongoose"
+                                        action delete_object current_player.vehicle
+                                end
                                 action biped_drop_weapon oldBody secondary
                                 action biped_drop_weapon oldBody primary
                                 action object_detach oldBody
@@ -1004,7 +1016,6 @@ include "strings/common_strings.txt"
 				                action object_set_invincibility spartan false
                                 action delete_object oldBody
                                 action biped_give_weapon spartan "magnum" primary
-                                action biped_give_weapon spartan "sticky_grenade_launcher" secondary
                 end
 			    ; # Transform Player into Spartan #
 
@@ -1030,27 +1041,6 @@ include "strings/common_strings.txt"
 		temporary object vehicle none
 		action player_get_vehicle current_player vehicle
 		;	# Get players current Vehicle #
-
-
-		;	# Get players draft object #
-		temporary object draftObject current_player.draftObject
-		;	# Get players draft object #
-
-
-
-		; # Cause Problems #
-        ;action for_each player
-		;    temporary object veh none
-		;    action player_get_vehicle current_player veh
-        ;    temporary number distance 0
-        ;    action object_get_distance vehicle veh distance
-
-		;		condition if distance >= 1
-        ;            condition if distance <= 6
-        ;                action object_bounce veh
-        ;                action object_bounce vehicle
-        ;end
-		; # Cause Problems #
 
 
 
@@ -1094,41 +1084,38 @@ include "strings/common_strings.txt"
 
 			                ; # Vehicle Respawn Timer has hit 0 #
 			                begin
-								condition if raceStatus >= 2
-				                    condition timer_expired current_player.vehicleRespawnTimer
-				                        begin
-	                                        condition if current_player.vehicle != none
-	                                            action set vehicle = current_player.vehicle
+                                condition timer_expired current_player.vehicleRespawnTimer
+                                    begin
+                                        condition if current_player.vehicle != none
+                                            action set vehicle = current_player.vehicle
 
-						                        condition if vehicle.player1 == current_player or
-						                        condition if vehicle.player1 == none
-								                    action delete_object current_player.vehicle
-				                                    action set current_player.vehicle = none
-			                                        action set vehicle = none
-			                            end
-				                        action timer_reset current_player.vehicleRespawnTimer
+		                                    condition if vehicle.player1 == current_player or
+		                                    condition if vehicle.player1 == none
+				                                action delete_object current_player.vehicle
+                                                action set current_player.vehicle = none
+                                                action set vehicle = none
+                                    end
+                                    action timer_reset current_player.vehicleRespawnTimer
 				            end
 			                ; # Vehicle Respawn Timer has hit 0 #
 
 
 						    ; # If the Player doesn't have a vehicle, Put them in one #
 						    begin
-					            condition if raceStatus >= 2 or
-					            condition if frames < 700
-							        condition if current_player.vehicle == none
-							            begin
-									        condition if defaultVehicle == 0
-											    action create_object "mongoose" at current_player set vehicle label vehicle
-								        end
-							            begin
-									        condition if defaultVehicle == 1
-											    action create_object "warthog" at current_player set vehicle label vehicle
-								        end
+			                    condition if current_player.vehicle == none
+			                        begin
+					                    condition if defaultVehicle == 0
+							                action create_object "mongoose" at current_player set vehicle label vehicle
+				                    end
+			                        begin
+					                    condition if defaultVehicle == 1
+							                action create_object "warthog" at current_player set vehicle label vehicle
+				                    end
 
-									    action set vehicle.player1 = current_player
-									    action set current_player.vehicle = vehicle
-									    action player_set_vehicle current_player current_player.vehicle
-									    action set current_player.onVehicle = 1
+					                action set vehicle.player1 = current_player
+					                action set current_player.vehicle = vehicle
+					                action player_set_vehicle current_player current_player.vehicle
+					                action set current_player.onVehicle = 1
 							end
 						    ; # If the Player doesn't have a vehicle, Put them in one #
 
@@ -1208,40 +1195,8 @@ include "strings/common_strings.txt"
 		                    end
 		                    ; # Update Vehicle Speed #
 
-
-
-							; # Check for Collisions #
-							begin
-			                    temporary player oldPlayer current_player
-                                action for_each player
-                                    temporary object veh none
-                                    action player_get_vehicle current_player veh
-                                    temporary number distance 0
-                                    action object_get_distance vehicle veh distance
-
-									;begin
-                                    ;    condition if flagDistance >= 1
-                                    ;        condition if flagDistance <= 100
-                                    ;            condition if flagDistance <= vehicleDistance
-									;			    action hud_post_message player current_player none debug vehicleDistance
-									;			    action hud_post_message player current_player none debug flagDistance
-									;end
-                                end
-                            end
-							; # Check for Collisions #
-
-
                     end
                     ; # Handle the Player being on a Vehicle #
-
-
-	                ; # Ensure the draft object is created #
-					begin
-                        condition if current_player.draftObject equal_to none
-                            action create_object "flag" at finalCheckpoint set current_player.draftObject label race_hide
-                            action hide_object current_player.draftObject true
-	                end
-	                ; # Ensure the draft object is created #
 
 
 	                ; # Set Player/Vehicle to Invincible if enabled in game options #
@@ -1337,6 +1292,35 @@ include "strings/common_strings.txt"
 
 
 	;	# The Player has hit the checkpoint #
+	trigger player
+		condition if current_player.onVehicle == 1
+		    condition if startGate == 0 or
+		    condition if raceStatus >= 2
+		        condition if current_player.holeshotPosition == 0
+		            condition if current_player.onVehicle == 1
+			            action for_each race_holeshot
+	                        condition object_in_area current_player current_object
+		                        temporary number highestHSP 0
+		                        action for_each player
+			                        condition if current_player.holeshotPosition > highestHSP
+				                        action set highestHSP set_to current_player.holeshotPosition
+		                        end
+
+		                        begin
+		                                action set highestHSP add 1
+		                                action set current_player.holeshotPosition set_to highestHSP
+		                                condition if highestHSP > 1
+								            action hud_post_message player current_player none holeshotMessage2 current_player.holeshotPosition
+		                        end
+
+		                        condition if holeshotPlayer == none
+			                        action set holeshotPlayer set_to current_player
+						            condition if numberOfPlayers != 1
+							            action for_each player
+								            action hud_post_message player current_player none holeshotMessage holeshotPlayer
+							            end
+			            end
+	end
 
 
 	trigger player
@@ -1728,6 +1712,7 @@ include "strings/common_strings.txt"
 		                                        action set position add 1
 
                                 end
+                                action hud_post_message player current_player none positionMessage	position
                                 ;	# Find out how many players are ahead #
 	                            ;	# Get Player Definite Position #
 
@@ -1773,13 +1758,13 @@ include "strings/common_strings.txt"
 		begin
 			temporary object biped none
 			action set biped set_to current_player
-				condition if current_player.draftObject equal_to none
+				condition if current_player.local_target equal_to none
 					condition not if biped equal_to none
 						condition not timer_expired current_player.delay
 							action object_detach current_player.vehicle
-							action create_object "monitor" at current_player set current_player.draftObject label Target
-							action object_attach current_player.draftObject current_player 8 0 5
-							action object_detach current_player.draftObject
+							action create_object "monitor" at current_player set current_player.local_target label Target
+							action object_attach current_player.local_target current_player 8 0 5
+							action object_detach current_player.local_target
 							action timer_set_rate current_player.delay 100
 		end
 	end
