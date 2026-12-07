@@ -11,7 +11,7 @@ include "strings/engine_category_strings.txt"
 	string_table english
 		title								"Race"
 		description							"Gentlemen, start your engines."
-		objective							"HaloTracks Race Gametype v0.3"
+		objective							"HaloTracks Race Gametype v0.4"
 		objective2							"Race length %n laps"
 		objective3							"Race length %n minutes"
 		objective4							"Race length %n minutes + %n laps"
@@ -40,6 +40,8 @@ include "strings/engine_category_strings.txt"
 		optionDescriptionRespawnTime        "If enabled, you will be placed on a vehicle after the allotted time"
 		optionNameHideObjects               "Hide Hidden Objects"
 		optionDescriptionHideObjects        "If enabled, hidden objects will stay hidden. This is used for testing maps with hidden objects."
+		optionNameStartGateSwitch           "Start Gate Switch"
+		optionDescriptionStartGateSwitch    "If enabled, the start gate won't activate until someone enters the start gate switch area."
 		optionStartGate1					"20 +/- 5"
 		optionStartGate2					"30 +/- 10"
 		optionStartGate3					"40 +/- 20"
@@ -81,6 +83,7 @@ include "strings/engine_category_strings.txt"
 		penaltyMessage                      "You have earned yourself a %ns penalty bud"
 		slowDownMessage                     "Slow down or you will get a penalty"
 		missedACheckpointMessage            "This %p fucker missed a checkpoint"
+		switchActivatedMessage              "The start gate switch has been activated"
 		debug								"%n"
 	end
 
@@ -132,6 +135,10 @@ include "strings/engine_category_strings.txt"
 
 	map_object race_gate
 		label "race_gate"
+	end
+
+	map_object race_gate_switch
+		label "race_gate_switch"
 	end
 
 	map_object vehicle
@@ -236,7 +243,7 @@ include "strings/engine_category_strings.txt"
 			4	optionStartGate4	""
 		end
 
-		option	requiredJokers	optionNameRequiredJokers	optionDescriptionRequiredJokers	3
+		option	requiredJokers	optionNameRequiredJokers	optionDescriptionRequiredJokers	0
 			0	option_disabled		""
 			1	optionOne	""
 			2	optionTwo	""
@@ -269,6 +276,11 @@ include "strings/engine_category_strings.txt"
 		end
 
 		option	hide	optionNameHideObjects	optionDescriptionHideObjects	1
+			0	option_disabled	""
+			1	option_enabled	""
+		end
+
+		option	startGateSwitch	optionNameStartGateSwitch	optionDescriptionStartGateSwitch	1
 			0	option_disabled	""
 			1	option_enabled	""
 		end
@@ -379,7 +391,8 @@ include "strings/engine_category_strings.txt"
 
 	trigger initialization
 
-		;	# Initialize Checkpoints
+
+		;	# Initialize Checkpoints #
 			action for_each race_checkpoint
 				action set current_object.number1 set_to current_object.user_data
 				action set current_object.number5 set_to 0
@@ -411,7 +424,7 @@ include "strings/engine_category_strings.txt"
 				;	# Set finalCheckpoint #
 
 			end
-		;	# Initialize Checkpoints
+		;	# Initialize Checkpoints #
 
 
 		;	# Reorder Checkpoints #
@@ -645,7 +658,7 @@ include "strings/engine_category_strings.txt"
 
 	;	# Send round start message #
 	trigger player
-		condition if raceStatus == 1
+		condition if raceStatus == 2
 			condition if frames == 600
 	            action hud_post_message player current_player none objective
 				action AwardMedal player current_player busted
@@ -697,12 +710,12 @@ include "strings/engine_category_strings.txt"
 
 	;	# Delete Race Gates #
 	trigger general
-		condition if raceStatus == 1
+		condition if raceStatus == 2
 		    condition if frames > startGateFrame
 				action for_each race_gate
 					action delete_object current_object
 				end
-				action set raceStatus set_to 2
+				action set raceStatus set_to 3
 				action set frames set_to 0
 				action set round_timer set_to roundTime
 	end
@@ -748,14 +761,8 @@ include "strings/engine_category_strings.txt"
 			    action object_set_invincibility current_player.vehicle false
 		        action delete_object current_player.vehicle
 		end
+		action object_adjust_health current_player = 100
 		action object_adjust_health current_player.vehicle = 100
-
-		;condition if current_player.onVehicle == 0
-		;	temporary object weapon none
-        ;    action player_get_weapon current_player primary weapon
-        ;    condition if weapon != none
-        ;        condition if frames > 650
-	    ;            action biped_drop_weapon current_player primary
 	end
 
 
@@ -785,7 +792,7 @@ include "strings/engine_category_strings.txt"
 
 	;	# Increment the player frame counters #
 	trigger player
-		condition if raceStatus == 2
+		condition if raceStatus == 3
 			action set current_player.sectorTimeFrames add 1
 			action set current_player.lapFrames add 1
 	end
@@ -858,7 +865,7 @@ include "strings/engine_category_strings.txt"
 
 	;	# End the round if anyone has met the numberOfLaps
 	trigger player
-		condition if round_count == 1
+		condition if round_count > 1
 			condition if numberOfLaps > 0
 				condition if current_player.score >= numberOfLaps
 					action end_round
@@ -997,6 +1004,10 @@ include "strings/engine_category_strings.txt"
 			            condition object_in_area current_player current_object
                             temporary object oldBody current_player
                             condition not object_is_type oldBody "monitor"
+                                begin
+                                    condition object_is_type current_player.vehicle "mongoose"
+                                        action delete_object current_player.vehicle
+                                end
                                 action biped_drop_weapon oldBody secondary
                                 action biped_drop_weapon oldBody primary
                                 action object_detach oldBody
@@ -1035,6 +1046,37 @@ include "strings/engine_category_strings.txt"
 	; # Spectator Mode #
 
 
+	; # Start Gate Switch #
+	trigger player
+        condition if raceStatus == 1
+            begin
+			    condition if startGateSwitch == 1
+			        temporary number found 0
+                    action for_each race_gate_switch
+                        action set found = 1
+                        action boundary_set_visible current_object everyone
+
+                        condition object_in_area current_player current_object
+				            action set raceStatus set_to 2
+				            action set frames set_to 0
+				            action set round_timer set_to roundTime
+                            action boundary_set_visible current_object no_one
+
+                            action for_each player
+                                action hud_post_message player current_player none switchActivatedMessage
+                            end
+                    end
+                    condition if found == 0
+                        action set raceStatus = 2
+            end
+            begin
+			    condition if startGateSwitch == 0
+		            action set raceStatus set_to 2
+            end
+	end
+	; # Start Gate Switch #
+
+
 ;	# Basic Game Logic #
 
 
@@ -1044,29 +1086,13 @@ include "strings/engine_category_strings.txt"
 ;	# Handle Vehicles #
 	trigger player
 
-        condition if raceStatus >= 2 or
+        condition if raceStatus >= 3 or
         condition if frames > 650
 
 		;	# Get players current Vehicle #
 		temporary object vehicle none
 		action player_get_vehicle current_player vehicle
 		;	# Get players current Vehicle #
-
-
-
-		; # Cause Problems #
-        ;action for_each player
-		;    temporary object veh none
-		;    action player_get_vehicle current_player veh
-        ;    temporary number distance 0
-        ;    action object_get_distance vehicle veh distance
-
-		;		condition if distance >= 1
-        ;            condition if distance <= 6
-        ;                action object_bounce veh
-        ;                action object_bounce vehicle
-        ;end
-		; # Cause Problems #
 
 
 
@@ -1110,7 +1136,7 @@ include "strings/engine_category_strings.txt"
 
 			                ; # Vehicle Respawn Timer has hit 0 #
 			                begin
-								condition if raceStatus >= 2
+								condition if raceStatus >= 3
 				                    condition timer_expired current_player.vehicleRespawnTimer
 				                        begin
 	                                        condition if current_player.vehicle != none
@@ -1129,7 +1155,7 @@ include "strings/engine_category_strings.txt"
 
 						    ; # If the Player doesn't have a vehicle, Put them in one #
 						    begin
-					            condition if raceStatus >= 2 or
+					            condition if raceStatus >= 3 or
 					            condition if frames < 700
 							        condition if current_player.vehicle == none
 							            begin
@@ -1246,7 +1272,7 @@ include "strings/engine_category_strings.txt"
 
 
                     ; # Delete all unclaimed abandoned Vehicles #
-					condition if raceStatus >= 2
+					condition if raceStatus >= 3
                         action for_each vehicle
                             begin
 	                            condition if current_object.player1 == none
@@ -1294,7 +1320,7 @@ include "strings/engine_category_strings.txt"
 		temporary object biped current_player
 		condition not if biped == none
             condition not object_is_type biped "monitor"
-				condition if raceStatus == 2
+				condition if raceStatus == 3
 					action hud_widget_set_visibility widget current_player true
 	end
 
@@ -1332,7 +1358,7 @@ include "strings/engine_category_strings.txt"
 	trigger player
 		condition if current_player.onVehicle == 1
 		    condition if startGate == 0 or
-		    condition if raceStatus >= 2
+		    condition if raceStatus >= 3
 		        condition if current_player.holeshotPosition == 0
 		            condition if current_player.onVehicle == 1
 			            action for_each race_holeshot
@@ -1390,7 +1416,7 @@ include "strings/engine_category_strings.txt"
 	                    end
 
 	                    begin
-		                    condition if raceStatus >= 2
+		                    condition if raceStatus >= 3
 			                    condition if timing.number4 < requiredJokers
 				                    condition if timing.number3 == 0
 				                        begin
@@ -1405,7 +1431,7 @@ include "strings/engine_category_strings.txt"
 	                    ;	# Set Waypoint Visibility #
 
 	                    begin
-		                    condition if raceStatus >= 2
+		                    condition if raceStatus >= 3
 			                    condition if timing.number4 < requiredJokers
 				                    condition if timing.number3 == 0
 		                                condition object_in_area current_player current_object
@@ -1686,7 +1712,7 @@ include "strings/engine_category_strings.txt"
 
 						;	# Player has completed a lap #
 						condition if current_player.currentCheckpoint > finalCheckpoint.number1
-							condition if raceStatus == 2
+							condition if raceStatus == 3
 								temporary number bestPersonalLap	0
 								temporary number bestOverallLap		0
 
@@ -1824,8 +1850,8 @@ include "strings/engine_category_strings.txt"
 
 
 						;	# Start the race when someone hits a checkpoint #
-						condition if raceStatus < 2
-							action set raceStatus set_to 2
+						condition if raceStatus < 3
+							action set raceStatus set_to 3
 							action set current_player.lapFrames set_to 1
 							action set frames set_to 0
 						;	# Start the race when someone hits a checkpoint #
@@ -1842,7 +1868,7 @@ include "strings/engine_category_strings.txt"
 
 	;	# Police Offtrack Speeding #
 	trigger player
-		condition if raceStatus >= 2
+		condition if raceStatus >= 3
 			begin
 				condition if finalCheckpoint.number3 == 0
 					action for_each player
@@ -1968,7 +1994,7 @@ include "strings/engine_category_strings.txt"
 					;	# Hide Invisible Race Objects #
 
 
-					condition if raceStatus == 2
+					condition if raceStatus == 3
 
 						begin
 							condition if host == 0
